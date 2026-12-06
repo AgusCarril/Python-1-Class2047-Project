@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1460" viewBox="0 0 1600 1460" role="img" aria-labelledby="title desc">
+<title id="title">FinTrack Pro UML Class Diagram</title>
+<desc id="desc">Implemented Python domain classes, finance manager, persistence interface, SQLite implementation, and enums.</desc>
+<style>
+  text { font-family: Inter, Segoe UI, Arial, sans-serif; fill: #25382f; }
+  .title { font-size: 34px; font-weight: 700; }
+  .subtitle { font-size: 17px; fill: #668072; }
+  .card { fill: #fff; stroke: #b8c9bd; stroke-width: 2; rx: 14; }
+  .head { fill: #244f3d; }
+  .name { font-size: 21px; font-weight: 700; fill: #fff; }
+  .stereo { font-size: 13px; font-style: italic; fill: #d9eadf; }
+  .body { font-size: 15px; }
+  .line { stroke: #9db2a3; stroke-width: 1.5; }
+  .edge { fill: none; stroke: #547a62; stroke-width: 2.5; marker-end: url(#arrow); }
+  .dashed { stroke-dasharray: 8 6; }
+  .label { font-size: 14px; font-weight: 600; fill: #547a62; }
+</style>
+<defs><marker id="arrow" markerWidth="12" markerHeight="10" refX="10" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10" fill="none" stroke="#547a62" stroke-width="1.7"/></marker></defs>
+<rect width="1600" height="1460" fill="#f5f7f4"/>
+<text x="800" y="58" text-anchor="middle" class="title">FinTrack Pro - UML Class Diagram</text>
+<text x="800" y="88" text-anchor="middle" class="subtitle">Python domain, business logic, and SQLite persistence</text>
+
+<path d="M500 610 L475 610 L475 315 L460 315" class="edge"/>
+<text x="470" y="465" class="label" transform="rotate(-90 470 465)">manages</text>
+<path d="M810 520 L810 455" class="edge"/>
+<text x="822" y="490" class="label">manages</text>
+<path d="M1150 610 L1175 610 L1175 330 L1200 330" class="edge"/>
+<text x="1164" y="485" class="label" transform="rotate(-90 1164 485)">manages</text>
+<path d="M650 920 L650 945 L300 945 L300 970" class="edge"/>
+<text x="440" y="938" class="label">uses</text>
+<path d="M1100 1070 L550 1070" class="edge dashed"/>
+<text x="775" y="1058" class="label">implements</text>
+<rect x="60" y="180" width="400" height="250" class="card"/>
+<path d="M74,180 H446 Q460,180 460,194 V238 H60 V194 Q60,180 74,180 Z" class="head"/>
+<text x="78" y="217" class="name">User</text>
+<text x="78" y="262" class="body">+ id: int</text>
+<text x="78" y="283" class="body">+ username: str</text>
+<text x="78" y="304" class="body">+ email: str</text>
+<text x="78" y="325" class="body">- password_hash: str</text>
+<line x1="61" y1="354" x2="459" y2="354" class="line"/>
+<text x="78" y="378" class="body">+ hash_password(password): str</text>
+<text x="78" y="399" class="body">+ verify_password(password): bool</text>
+<text x="78" y="420" class="body">+ update_profile(...): None</text>
+<text x="78" y="441" class="body">+ to_dict(...): dict</text>
+<rect x="590" y="150" width="420" height="305" class="card"/>
+<path d="M604,150 H996 Q1010,150 1010,164 V208 H590 V164 Q590,150 604,150 Z" class="head"/>
+<text x="608" y="187" class="name">Account</text>
+<text x="608" y="232" class="body">+ account_id: int</text>
+<text x="608" y="253" class="body">+ account_name: str</text>
+<text x="608" y="274" class="body">+ account_type: AccountType</text>
+<text x="608" y="295" class="body">+ balance: float</text>
+<line x1="591" y1="324" x2="1009" y2="324" class="line"/>
+<text x="608" y="348" class="body">+ deposit(amount): None</text>
+<text x="608" y="369" class="body">+ withdraw(amount): None</text>
+<text x="608" y="390" class="body">+ get_balance(): float</text>
+<text x="608" y="411" class="body">+ to_dict(): dict</text>
+<rect x="1200" y="180" width="350" height="300" class="card"/>
+<path d="M1214,180 H1536 Q1550,180 1550,194 V238 H1200 V194 Q1200,180 1214,180 Z" class="head"/>
+<text x="1218" y="217" class="name">Transaction</text>
+<text x="1218" y="262" class="body">+ transaction_id: int</text>
+<text x="1218" y="283" class="body">+ amount: float</text>
+<text x="1218" y="304" class="body">+ transaction_type: TransactionType</text>
+<text x="1218" y="325" class="body">+ category: Category | str</text>
+<text x="1218" y="346" class="body">+ account_id: int</text>
+<text x="1218" y="367" class="body">+ description: str</text>
+<text x="1218" y="388" class="body">+ occurred_on: date</text>
+<line x1="1201" y1="417" x2="1549" y2="417" class="line"/>
+<text x="1218" y="441" class="body">+ get_summary(): str</text>
+<text x="1218" y="462" class="body">+ to_dict(): dict</text>
+<rect x="500" y="520" width="650" height="400" class="card"/>
+<path d="M514,520 H1136 Q1150,520 1150,534 V578 H500 V534 Q500,520 514,520 Z" class="head"/>
+<text x="518" y="557" class="name">FinanceManager</text>
+<text x="518" y="602" class="body">+ users: list[User]</text>
+<text x="518" y="623" class="body">+ accounts: list[Account]</text>
+<text x="518" y="644" class="body">+ transactions: list[Transaction]</text>
+<text x="518" y="665" class="body">+ persistence_service: IPersistence</text>
+<text x="518" y="686" class="body">+ account_owners, budgets, categories: dict</text>
+<line x1="501" y1="715" x2="1149" y2="715" class="line"/>
+<text x="518" y="739" class="body">+ register_user(user): User</text>
+<text x="518" y="760" class="body">+ add_transaction(transaction): Transaction</text>
+<text x="518" y="781" class="body">+ update_transaction(...): Transaction | None</text>
+<text x="518" y="802" class="body">+ delete_transaction(...): bool</text>
+<text x="518" y="823" class="body">+ get_summary(user_id, month): dict</text>
+<text x="518" y="844" class="body">+ get_budgets(user_id, month): list</text>
+<text x="518" y="865" class="body">+ save_all_data(): None</text>
+<rect x="60" y="970" width="490" height="225" class="card"/>
+<path d="M74,970 H536 Q550,970 550,984 V1028 H60 V984 Q60,970 74,970 Z" class="head"/>
+<text x="78" y="990" class="stereo">&lt;&lt;interface&gt;&gt;</text>
+<text x="78" y="1016" class="name">IPersistence</text>
+<text x="78" y="1050" class="body">+ save(data: dict): bool</text>
+<text x="78" y="1071" class="body">+ load(): dict</text>
+<line x1="61" y1="1100" x2="549" y2="1100" class="line"/>
+<text x="78" y="1124" class="body">Implemented by persistence providers</text>
+<rect x="1100" y="970" width="450" height="195" class="card"/>
+<path d="M1114,970 H1536 Q1550,970 1550,984 V1028 H1100 V984 Q1100,970 1114,970 Z" class="head"/>
+<text x="1118" y="1007" class="name">SQLitePersistence</text>
+<text x="1118" y="1052" class="body">+ path: Path</text>
+<line x1="1101" y1="1081" x2="1549" y2="1081" class="line"/>
+<text x="1118" y="1105" class="body">+ save(data): bool</text>
+<text x="1118" y="1126" class="body">+ load(): dict</text>
+<rect x="60" y="1240" width="450" height="150" class="card"/>
+<path d="M74,1240 H496 Q510,1240 510,1254 V1298 H60 V1254 Q60,1240 74,1240 Z" class="head"/>
+<text x="78" y="1260" class="stereo">&lt;&lt;enumeration&gt;&gt;</text>
+<text x="78" y="1286" class="name">AccountType</text>
+<text x="78" y="1320" class="body">CHECKING</text>
+<text x="78" y="1341" class="body">SAVINGS</text>
+<text x="78" y="1362" class="body">CREDIT_CARD</text>
+<line x1="61" y1="1391" x2="509" y2="1391" class="line"/>
+<rect x="575" y="1240" width="450" height="150" class="card"/>
+<path d="M589,1240 H1011 Q1025,1240 1025,1254 V1298 H575 V1254 Q575,1240 589,1240 Z" class="head"/>
+<text x="593" y="1260" class="stereo">&lt;&lt;enumeration&gt;&gt;</text>
+<text x="593" y="1286" class="name">TransactionType</text>
+<text x="593" y="1320" class="body">INCOME</text>
+<text x="593" y="1341" class="body">EXPENSE</text>
+<line x1="576" y1="1370" x2="1024" y2="1370" class="line"/>
+<rect x="1090" y="1240" width="460" height="150" class="card"/>
+<path d="M1104,1240 H1536 Q1550,1240 1550,1254 V1298 H1090 V1254 Q1090,1240 1104,1240 Z" class="head"/>
+<text x="1108" y="1260" class="stereo">&lt;&lt;enumeration&gt;&gt;</text>
+<text x="1108" y="1286" class="name">Category</text>
+<text x="1108" y="1320" class="body">FOOD, HOUSING, TRANSPORT, UTILITIES</text>
+<text x="1108" y="1341" class="body">HEALTH, ENTERTAINMENT, EDUCATION</text>
+<text x="1108" y="1362" class="body">SALARY, FREELANCE, GIFT, INVESTMENTS, OTHER</text>
+<line x1="1091" y1="1391" x2="1549" y2="1391" class="line"/>
+<text x="800" y="1430" text-anchor="middle" class="subtitle">FinanceManager coordinates domain objects and persists data through IPersistence.</text>
+</svg>
