@@ -20,18 +20,18 @@ class TransactionType(str, Enum):
     EXPENSE = "expense"
 
 class Category(str, Enum):
-    FOOD = "Comida"
-    HOUSING = "Vivienda"
-    TRANSPORT = "Transporte"
-    UTILITIES = "Servicios"
-    HEALTH = "Salud"
-    ENTERTAINMENT = "Ocio"
-    EDUCATION = "Educación"
-    SALARY = "Salario"
+    FOOD = "Food"
+    HOUSING = "Housing"
+    TRANSPORT = "Transportation"
+    UTILITIES = "Utilities"
+    HEALTH = "Health"
+    ENTERTAINMENT = "Entertainment"
+    EDUCATION = "Education"
+    SALARY = "Salary"
     FREELANCE = "Freelance"
-    GIFT = "Regalo"
-    INVESTMENTS = "Inversiones"
-    OTHER = "Otros"
+    GIFT = "Gift"
+    INVESTMENTS = "Investments"
+    OTHER = "Other"
 
 EXPENSE_CATEGORIES = [Category.HOUSING, Category.FOOD, Category.TRANSPORT, Category.UTILITIES,
                       Category.HEALTH, Category.ENTERTAINMENT, Category.EDUCATION, Category.OTHER]
@@ -45,11 +45,18 @@ def category_name(category: Category | str) -> str:
 
 def parse_category(name: str) -> Category | str:
     cleaned = name.strip()
+    legacy_names = {
+        "comida": "Food", "vivienda": "Housing", "transporte": "Transportation",
+        "servicios": "Utilities", "salud": "Health", "ocio": "Entertainment",
+        "educación": "Education", "educacion": "Education", "salario": "Salary",
+        "regalo": "Gift", "inversiones": "Investments", "otros": "Other",
+    }
+    normalized = legacy_names.get(cleaned.casefold(), cleaned)
     try:
-        return Category(cleaned)
+        return Category(normalized)
     except ValueError:
         if not cleaned:
-            raise ValueError("La categoría no puede quedar vacía.")
+            raise ValueError("Category cannot be empty.")
         return cleaned
 
 @dataclass
@@ -74,16 +81,16 @@ class User:
             actual = hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"), bytes.fromhex(salt_hex), int(rounds))
             return hmac.compare_digest(actual.hex(), expected)
         except (ValueError, TypeError) as exc:
-            raise ValueError("El hash de contraseña no tiene un formato válido.") from exc
+            raise ValueError("Password hash has an invalid format.") from exc
 
     def update_profile(self, username: str | None = None, email: str | None = None) -> None:
         if username is not None:
             if not username.strip():
-                raise ValueError("El nombre no puede quedar vacío.")
+                raise ValueError("Name cannot be empty.")
             self.username = username.strip()
         if email is not None:
             if "@" not in email or email.startswith("@") or email.endswith("@"):
-                raise ValueError("El correo electrónico no es válido.")
+                raise ValueError("Email address is invalid.")
             self.email = email.strip().lower()
 
     def to_dict(self, include_password: bool = False) -> dict[str, Any]:
@@ -102,7 +109,7 @@ class Account:
     @staticmethod
     def _validate_amount(amount: float) -> None:
         if not math.isfinite(amount) or amount <= 0:
-            raise ValueError("El importe debe ser un número mayor que cero.")
+            raise ValueError("Amount must be a number greater than zero.")
 
     def deposit(self, amount: float) -> None:
         self._validate_amount(amount)
@@ -134,14 +141,11 @@ class Transaction:
         if isinstance(self.occurred_on, str):
             self.occurred_on = date.fromisoformat(self.occurred_on)
         if isinstance(self.category, str):
-            try:
-                self.category = Category(self.category)
-            except ValueError:
-                self.category = self.category.strip()
+            self.category = parse_category(self.category)
 
     def get_summary(self) -> str:
-        label = "Ingreso" if self.transaction_type is TransactionType.INCOME else "Gasto"
-        return f"{label} de ${self.amount:.2f} en {category_name(self.category)} ({self.occurred_on.isoformat()})"
+        label = "Income" if self.transaction_type is TransactionType.INCOME else "Expense"
+        return f"{label} of ${self.amount:.2f} in {category_name(self.category)} ({self.occurred_on.isoformat()})"
 
     def to_dict(self) -> dict[str, Any]:
         return {"id": self.transaction_id, "transaction_id": self.transaction_id,
