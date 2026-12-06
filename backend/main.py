@@ -13,7 +13,7 @@ from jose import JWTError, jwt
 from pydantic import BaseModel, EmailStr, Field
 
 from finance import FinanceManager, PersistenceError, SQLitePersistence
-from models import Category, EXPENSE_CATEGORIES, INCOME_CATEGORIES, Transaction, TransactionType, User
+from models import Category, EXPENSE_CATEGORIES, INCOME_CATEGORIES, Transaction, TransactionType, User, parse_category
 
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.getenv("FINTRACK_DB", BASE_DIR / "fintrack.db"))
@@ -50,6 +50,11 @@ class TransactionInput(BaseModel):
 class BudgetInput(BaseModel):
     category: str = Field(min_length=1, max_length=40)
     monthly_limit: float = Field(gt=0, le=100_000_000)
+
+
+class CategoryInput(BaseModel):
+    kind: Literal["income", "expense"]
+    name: str = Field(min_length=2, max_length=40)
 
 
 @app.exception_handler(PersistenceError)
@@ -120,6 +125,28 @@ def categories() -> dict:
             "income": [item.value for item in INCOME_CATEGORIES]}
 
 
+@app.get("/api/user/categories")
+def user_categories(user: dict = Depends(current_user)) -> dict[str, list[str]]:
+    return manager.get_categories(user["id"])
+
+
+@app.post("/api/user/categories", status_code=201)
+def create_category(payload: CategoryInput, user: dict = Depends(current_user)) -> dict:
+    try:
+        return manager.add_category(user["id"], payload.kind, payload.name)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.delete("/api/user/categories/{kind}/{name}", status_code=204)
+def remove_category(kind: Literal["income", "expense"], name: str, user: dict = Depends(current_user)) -> None:
+    try:
+        if not manager.delete_category(user["id"], kind, name):
+            raise HTTPException(status_code=404, detail="No se encontró esa categoría.")
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @app.get("/api/transactions")
 def list_transactions(month: str | None = None, user: dict = Depends(current_user)) -> list[dict]:
     try:
@@ -139,13 +166,34 @@ def create_transaction(payload: TransactionInput, user: dict = Depends(current_u
         raise HTTPException(status_code=422, detail="La descripción no puede quedar vacía.")
     try:
         kind = TransactionType(payload.kind)
-        category = Category(payload.category)
+        category = parse_category(payload.category)
         account = manager.get_account_for_user(user["id"])
         if account is None:
             raise ValueError("No se encontró una cuenta para este usuario.")
         transaction = Transaction(0, payload.amount, kind, category, account.account_id,
                                   payload.description.strip(), payload.occurred_on)
         saved = manager.add_transaction(transaction)
+        result = saved.to_dict()
+        result["user_id"] = user["id"]
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.put("/api/transactions/{transaction_id}")
+def update_transaction(transaction_id: int, payload: TransactionInput, user: dict = Depends(current_user)) -> dict:
+    if not payload.description.strip():
+        raise HTTPException(status_code=422, detail="La descripción no puede quedar vacía.")
+    try:
+        category = parse_category(payload.category)
+        account = manager.get_account_for_user(user["id"])
+        if account is None:
+            raise HTTPException(status_code=404, detail="No se encontró la cuenta del usuario.")
+        updated = Transaction(transaction_id, payload.amount, TransactionType(payload.kind), category,
+                              account.account_id, payload.description.strip(), payload.occurred_on)
+        saved = manager.update_transaction(transaction_id, user["id"], updated)
+        if saved is None:
+            raise HTTPException(status_code=404, detail="No se encontró ese movimiento.")
         result = saved.to_dict()
         result["user_id"] = user["id"]
         return result
@@ -160,14 +208,18 @@ def delete_transaction(transaction_id: int, user: dict = Depends(current_user)) 
 
 
 @app.get("/api/budgets")
-def list_budgets(user: dict = Depends(current_user)) -> list[dict]:
-    return manager.get_budgets(user["id"])
+def list_budgets(month: str | None = None, user: dict = Depends(current_user)) -> list[dict]:
+    try:
+        return manager.get_budgets(user["id"], month)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.put("/api/budgets")
 def save_budget(payload: BudgetInput, user: dict = Depends(current_user)) -> dict:
     try:
-        return manager.save_budget(user["id"], Category(payload.category), payload.monthly_limit)
+        category = parse_category(payload.category)
+        return manager.save_budget(user["id"], category, payload.monthly_limit)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -178,5 +230,6 @@ def summary(month: str | None = None, user: dict = Depends(current_user)) -> dic
         return manager.get_summary(user["id"], month)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
 
 
