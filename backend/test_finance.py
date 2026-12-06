@@ -139,6 +139,41 @@ class FinanceManagerTests(unittest.TestCase):
         self.assertEqual(self.manager.get_total_balance(user.id), 40)
         self.assertEqual(len(FinanceManager(SQLitePersistence(self.db_path)).get_transactions_for_user(user.id)), 40)
 
+    def test_custom_categories_are_user_scoped_and_persisted(self):
+        ana = self.create_user()
+        luz = self.create_user("luz@example.com")
+        self.manager.add_category(ana.id, "expense", "Mascotas")
+        reloaded = FinanceManager(SQLitePersistence(self.db_path))
+        self.assertIn("Mascotas", reloaded.get_categories(ana.id)["expense"])
+        self.assertNotIn("Mascotas", reloaded.get_categories(luz.id)["expense"])
+        with self.assertRaisesRegex(ValueError, "Ya existe"):
+            reloaded.add_category(ana.id, "expense", "mascotas")
+        self.assertTrue(reloaded.delete_category(ana.id, "expense", "Mascotas"))
+        self.assertNotIn("Mascotas", FinanceManager(SQLitePersistence(self.db_path)).get_categories(ana.id)["expense"])
+
+    def test_custom_categories_can_be_used_but_not_removed_while_in_use(self):
+        user = self.create_user()
+        self.manager.add_category(user.id, "expense", "Mascotas")
+        account_id = self.manager.get_account_for_user(user.id).account_id
+        item = self.manager.add_transaction(Transaction(0, 42, TransactionType.EXPENSE, "Mascotas", account_id))
+        self.assertEqual(item.category, "Mascotas")
+        with self.assertRaisesRegex(ValueError, "movimientos"):
+            self.manager.delete_category(user.id, "expense", "Mascotas")
+        self.assertEqual(self.manager.get_summary(user.id)["expense"], 42)
+
+    def test_edit_transaction_updates_cash_flow_and_persists(self):
+        user = self.create_user()
+        account_id = self.manager.get_account_for_user(user.id).account_id
+        original = self.manager.add_transaction(Transaction(0, 100, TransactionType.EXPENSE, Category.FOOD, account_id, "Compra", date(2026, 12, 1)))
+        updated = Transaction(original.transaction_id, 60, TransactionType.INCOME, Category.SALARY, account_id, "Reembolso", date(2026, 12, 3))
+        saved = self.manager.update_transaction(original.transaction_id, user.id, updated)
+        self.assertEqual(saved.description, "Reembolso")
+        self.assertEqual(self.manager.get_total_balance(user.id), 60)
+        self.assertEqual(self.manager.get_summary(user.id, "2026-12")["income"], 60)
+        reloaded = FinanceManager(SQLitePersistence(self.db_path))
+        self.assertEqual(reloaded.get_transactions_for_user(user.id, "2026-12")[0].description, "Reembolso")
+        self.assertIsNone(reloaded.update_transaction(original.transaction_id, user.id + 1, updated))
+
     def test_profile_update_validates_and_normalizes_values(self):
         user = self.create_user()
         user.update_profile("  Ana María  ", "ANA@EXAMPLE.COM")
