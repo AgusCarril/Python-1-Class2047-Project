@@ -8,6 +8,8 @@ interface Transaction { id: number; kind: 'income' | 'expense'; amount: number; 
 interface Budget { category: string; monthly_limit: number; spent: number; }
 interface Summary { month: string; income: number; expense: number; balance: number; expense_by_category: { category: string; amount: number }[]; }
 
+function localDate(): string { const now = new Date(); const month = String(now.getMonth() + 1).padStart(2, '0'); const day = String(now.getDate()).padStart(2, '0'); return now.getFullYear() + '-' + month + '-' + day; }
+
 @Component({
   selector: 'app-root', standalone: true, imports: [CommonModule, FormsModule, CurrencyPipe, DatePipe],
   templateUrl: './app.html', styleUrl: './app.css'
@@ -26,12 +28,12 @@ export class AppComponent {
   readonly registerMode = signal(false);
   readonly busy = signal(false);
   readonly error = signal('');
-  readonly month = signal(new Date().toISOString().slice(0, 7));
+  readonly month = signal(localDate().slice(0, 7));
   readonly filter = signal('all');
   readonly visibleTransactions = computed(() => this.transactions().filter(t => this.filter() === 'all' || t.kind === this.filter()));
   readonly categoryOptions = computed(() => this.categories()[this.form.kind]);
   readonly maxCategorySpend = computed(() => Math.max(1, ...(this.summary()?.expense_by_category.map(x => x.amount) ?? [1])));
-  readonly form = { kind: 'expense' as 'income' | 'expense', amount: 0, category: '', description: '', occurred_on: new Date().toISOString().slice(0, 10) };
+  readonly form = { kind: 'expense' as 'income' | 'expense', amount: 0, category: '', description: '', occurred_on: localDate() };
   readonly authForm = { name: '', email: '', password: '' };
   readonly budgetDraft: Record<string, number> = {};
 
@@ -62,7 +64,7 @@ export class AppComponent {
   }
   logout() { localStorage.removeItem('fintrack_token'); this.token.set(null); this.user.set(null); this.transactions.set([]); this.summary.set(null); }
   selectMonth(value: string) { if (value) { this.month.set(value); this.refresh(); } }
-  openForm() { this.error.set(''); this.form.kind = 'expense'; this.form.amount = 0; this.form.description = ''; this.form.occurred_on = new Date().toISOString().slice(0, 10); this.form.category = this.categories().expense[0] ?? ''; this.showForm.set(true); }
+  openForm() { this.error.set(''); this.form.kind = 'expense'; this.form.amount = 0; this.form.description = ''; this.form.occurred_on = localDate(); this.form.category = this.categories().expense[0] ?? ''; this.showForm.set(true); }
   changeKind(kind: 'income' | 'expense') { this.form.kind = kind; this.form.category = this.categories()[kind][0] ?? ''; }
   saveTransaction() {
     this.error.set(''); this.busy.set(true);
@@ -82,4 +84,5 @@ export class AppComponent {
   percent(value: number) { return Math.min(100, Math.round(value * 100)); }
   trackById(_: number, item: Transaction) { return item.id; }
 }
+
 
