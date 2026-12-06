@@ -1,17 +1,19 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import os
+import secrets
 import sqlite3
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
-from passlib.context import CryptContext
 from pydantic import BaseModel, EmailStr, Field
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -29,7 +31,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-passwords = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
 CATEGORIES = {
@@ -83,7 +84,7 @@ initialize_database()
 class Credentials(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=80)
     email: EmailStr
-    password: str = Field(min_length=8, max_length=72)
+    password: str = Field(min_length=8, max_length=128)
 
 
 class TransactionInput(BaseModel):
@@ -97,6 +98,25 @@ class TransactionInput(BaseModel):
 class BudgetInput(BaseModel):
     category: str = Field(min_length=1, max_length=40)
     monthly_limit: float = Field(gt=0, le=100_000_000)
+
+
+def hash_password(password: str) -> str:
+    """Hash account passwords with a salted, deliberately slow standard-library KDF."""
+    salt = secrets.token_bytes(16)
+    rounds = 310_000
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, rounds)
+    return f"pbkdf2_sha256${rounds}${salt.hex()}${digest.hex()}"
+
+
+def verify_password(password: str, encoded: str) -> bool:
+    try:
+        scheme, rounds, salt_hex, expected = encoded.split("$")
+        if scheme != "pbkdf2_sha256":
+            return False
+        digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), int(rounds))
+        return hmac.compare_digest(digest.hex(), expected)
+    except (ValueError, TypeError) as exc:
+        raise ValueError("El hash de contraseña almacenado no es válido.") from exc
 
 
 def issue_token(user_id: int) -> str:
@@ -129,7 +149,7 @@ def register(payload: Credentials) -> dict:
         with db() as connection:
             cursor = connection.execute(
                 "INSERT INTO users(name,email,password_hash,created_at) VALUES(?,?,?,?)",
-                (payload.name.strip(), payload.email.lower(), passwords.hash(payload.password), datetime.now(timezone.utc).isoformat()),
+                (payload.name.strip(), payload.email.lower(), hash_password(payload.password), datetime.now(timezone.utc).isoformat()),
             )
             user_id = cursor.lastrowid
             for category in CATEGORIES["expense"]:
@@ -145,7 +165,7 @@ def login(payload: Credentials) -> dict:
     try:
         with db() as connection:
             user = connection.execute("SELECT * FROM users WHERE email = ?", (payload.email.lower(),)).fetchone()
-        if user is None or not passwords.verify(payload.password, user["password_hash"]):
+        if user is None or not verify_password(payload.password, user["password_hash"]):
             raise HTTPException(status_code=401, detail="Correo o contraseña incorrectos.")
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=400, detail="No se pudo validar la contraseña.") from exc
@@ -245,6 +265,7 @@ def summary(month: str | None = None, user: dict = Depends(current_user)) -> dic
                 "expense_by_category": [dict(row) for row in categories]}
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="El mes debe tener formato AAAA-MM.") from exc
+
 
 
 
