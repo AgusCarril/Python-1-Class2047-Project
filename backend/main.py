@@ -12,10 +12,8 @@ from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
 from pydantic import BaseModel, EmailStr, Field
 
-from finance import (
-    Category, EXPENSE_CATEGORIES, FinanceManager, INCOME_CATEGORIES,
-    PersistenceError, SQLitePersistence, Transaction, TransactionType, User,
-)
+from finance import FinanceManager, PersistenceError, SQLitePersistence
+from models import Category, EXPENSE_CATEGORIES, INCOME_CATEGORIES, Transaction, TransactionType, User
 
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.getenv("FINTRACK_DB", BASE_DIR / "fintrack.db"))
