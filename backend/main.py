@@ -126,7 +126,7 @@ def categories() -> dict:
 def list_transactions(month: str | None = None, user: dict = Depends(current_user)) -> list[dict]:
     try:
         result = []
-        for item in manager.get_transactions(user["id"], month):
+        for item in manager.get_transactions_for_user(user["id"], month):
             row = item.to_dict()
             row["user_id"] = user["id"]
             result.append(row)
@@ -147,7 +147,7 @@ def create_transaction(payload: TransactionInput, user: dict = Depends(current_u
             raise ValueError("No se encontró una cuenta para este usuario.")
         transaction = Transaction(0, payload.amount, kind, category, account.account_id,
                                   payload.description.strip(), payload.occurred_on)
-        saved = manager.add_transaction(transaction, user["id"])
+        saved = manager.add_transaction(transaction)
         result = saved.to_dict()
         result["user_id"] = user["id"]
         return result
@@ -180,4 +180,5 @@ def summary(month: str | None = None, user: dict = Depends(current_user)) -> dic
         return manager.get_summary(user["id"], month)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
 
