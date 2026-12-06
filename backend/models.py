@@ -38,6 +38,20 @@ EXPENSE_CATEGORIES = [Category.HOUSING, Category.FOOD, Category.TRANSPORT, Categ
 
 INCOME_CATEGORIES = [Category.SALARY, Category.FREELANCE, Category.GIFT, Category.INVESTMENTS, Category.OTHER]
 
+
+def category_name(category: Category | str) -> str:
+    return category.value if isinstance(category, Category) else category
+
+
+def parse_category(name: str) -> Category | str:
+    cleaned = name.strip()
+    try:
+        return Category(cleaned)
+    except ValueError:
+        if not cleaned:
+            raise ValueError("La categoría no puede quedar vacía.")
+        return cleaned
+
 @dataclass
 class User:
     id: int
@@ -110,7 +124,7 @@ class Transaction:
     transaction_id: int
     amount: float
     transaction_type: TransactionType
-    category: Category
+    category: Category | str
     account_id: int
     description: str = ""
     occurred_on: date = field(default_factory=date.today)
@@ -119,15 +133,20 @@ class Transaction:
         Account._validate_amount(self.amount)
         if isinstance(self.occurred_on, str):
             self.occurred_on = date.fromisoformat(self.occurred_on)
+        if isinstance(self.category, str):
+            try:
+                self.category = Category(self.category)
+            except ValueError:
+                self.category = self.category.strip()
 
     def get_summary(self) -> str:
         label = "Ingreso" if self.transaction_type is TransactionType.INCOME else "Gasto"
-        return f"{label} de ${self.amount:.2f} en {self.category.value} ({self.occurred_on.isoformat()})"
+        return f"{label} de ${self.amount:.2f} en {category_name(self.category)} ({self.occurred_on.isoformat()})"
 
     def to_dict(self) -> dict[str, Any]:
         return {"id": self.transaction_id, "transaction_id": self.transaction_id,
                 "amount": self.amount, "kind": self.transaction_type.value,
-                "transaction_type": self.transaction_type.value, "category": self.category.value,
+                "transaction_type": self.transaction_type.value, "category": category_name(self.category),
                 "account_id": self.account_id, "description": self.description,
                 "occurred_on": self.occurred_on.isoformat()}
 
