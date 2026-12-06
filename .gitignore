@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.angular/
+__pycache__/
+*.py[cod]
+backend/fintrack.db
+backend/.env
+.env
+
