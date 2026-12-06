@@ -12,7 +12,7 @@
         "build": {
           "builder": "@angular/build:application",
           "options": { "browser": "src/main.ts", "index": "src/index.html", "tsConfig": "tsconfig.app.json", "styles": ["src/styles.css"] },
-          "configurations": { "production": { "optimization": true, "outputHashing": "all" }, "development": { "optimization": false, "extractLicenses": false, "sourceMap": true } },
+          "configurations": { "production": { "optimization": { "scripts": true, "styles": true, "fonts": false }, "outputHashing": "all" }, "development": { "optimization": false, "extractLicenses": false, "sourceMap": true } },
           "defaultConfiguration": "production"
         },
         "serve": {
@@ -22,6 +22,9 @@
         }
       }
     }
+  },
+  "cli": {
+    "analytics": false
   }
 }
 
