@@ -58,8 +58,8 @@ class FinanceManagerTests(unittest.TestCase):
     def test_transactions_update_balance_summary_and_budget_spending(self):
         user = self.create_user()
         account_id = self.manager.get_account_for_user(user.id).account_id
-        self.manager.add_transaction(Transaction(0, 2000, TransactionType.INCOME, Category.SALARY, account_id, "Pago", date(2026, 12, 1)))
-        self.manager.add_transaction(Transaction(0, 85.5, TransactionType.EXPENSE, Category.FOOD, account_id, "Supermercado", date(2026, 12, 2)))
+        self.manager.add_transaction(Transaction(0, 2000, TransactionType.INCOME, Category.SALARY, account_id, "Payment", date(2026, 12, 1)))
+        self.manager.add_transaction(Transaction(0, 85.5, TransactionType.EXPENSE, Category.FOOD, account_id, "Groceries", date(2026, 12, 2)))
         summary = self.manager.get_summary(user.id, "2026-12")
         budget = next(item for item in self.manager.get_budgets(user.id, "2026-12") if item["category"] == Category.FOOD.value)
         self.assertEqual(summary["income"], 2000)
@@ -72,11 +72,11 @@ class FinanceManagerTests(unittest.TestCase):
     def test_transactions_survive_reload_from_relational_sqlite(self):
         user = self.create_user()
         account_id = self.manager.get_account_for_user(user.id).account_id
-        self.manager.add_transaction(Transaction(0, 50, TransactionType.INCOME, Category.SALARY, account_id, "Pago", date(2026, 12, 3)))
+        self.manager.add_transaction(Transaction(0, 50, TransactionType.INCOME, Category.SALARY, account_id, "Payment", date(2026, 12, 3)))
         reloaded = FinanceManager(SQLitePersistence(self.db_path))
         self.assertEqual(reloaded.get_user_by_email(user.email).id, user.id)
         self.assertEqual(reloaded.get_total_balance(user.id), 50)
-        self.assertEqual(reloaded.get_transactions_for_user(user.id, "2026-12")[0].description, "Pago")
+        self.assertEqual(reloaded.get_transactions_for_user(user.id, "2026-12")[0].description, "Payment")
 
     def test_existing_relational_database_is_migrated(self):
         legacy_path = Path(self.temp_dir.name) / "legacy.db"
