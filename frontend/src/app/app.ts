@@ -31,7 +31,6 @@ export class AppComponent {
   readonly month = signal(localDate().slice(0, 7));
   readonly filter = signal('all');
   readonly visibleTransactions = computed(() => this.transactions().filter(t => this.filter() === 'all' || t.kind === this.filter()));
-  readonly categoryOptions = computed(() => this.categories()[this.form.kind]);
   readonly maxCategorySpend = computed(() => Math.max(1, ...(this.summary()?.expense_by_category.map(x => x.amount) ?? [1])));
   readonly form = { kind: 'expense' as 'income' | 'expense', amount: 0, category: '', description: '', occurred_on: localDate() };
   readonly authForm = { name: '', email: '', password: '' };
@@ -65,6 +64,7 @@ export class AppComponent {
   logout() { localStorage.removeItem('fintrack_token'); this.token.set(null); this.user.set(null); this.transactions.set([]); this.summary.set(null); }
   selectMonth(value: string) { if (value) { this.month.set(value); this.refresh(); } }
   openForm() { this.error.set(''); this.form.kind = 'expense'; this.form.amount = 0; this.form.description = ''; this.form.occurred_on = localDate(); this.form.category = this.categories().expense[0] ?? ''; this.showForm.set(true); }
+  categoryOptions() { return this.categories()[this.form.kind]; }
   changeKind(kind: 'income' | 'expense') { this.form.kind = kind; this.form.category = this.categories()[kind][0] ?? ''; }
   saveTransaction() {
     this.error.set(''); this.busy.set(true);
