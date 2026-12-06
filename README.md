@@ -1,6 +1,6 @@
 # FinTrack Pro
 
-Aplicación de finanzas personales para COP 2047. Frontend en Angular y API en Python/FastAPI con SQLite. Incluye cuentas de usuario, registro de ingresos y gastos, resumen mensual y límites por categoría.
+Aplicación de finanzas personales para COP 2047. Interfaz en Angular y API en Python/FastAPI. Los usuarios, cuentas, movimientos y presupuestos se guardan en SQLite.
 
 ## Requisitos
 - Python 3.11 o superior
@@ -14,9 +14,9 @@ py -m venv .venv
 pip install -r requirements.txt
 uvicorn main:app --reload
 ```
-La API queda en `http://localhost:8000` y la documentación interactiva en `http://localhost:8000/docs`. La base SQLite se crea automáticamente en `backend/fintrack.db`.
+La API queda en `http://localhost:8000` y su documentación interactiva en `http://localhost:8000/docs`. SQLite crea `backend/fintrack.db` automáticamente.
 
-Para despliegues, define `FINTRACK_SECRET` con una clave aleatoria privada. `FINTRACK_DB` permite cambiar la ruta de la base, y `FRONTEND_ORIGINS` admite una lista de orígenes separados por coma.
+Para despliegues, configura `FINTRACK_SECRET` con una clave aleatoria privada. `FINTRACK_DB` cambia la ruta de la base y `FRONTEND_ORIGINS` admite orígenes separados por coma.
 
 ## Iniciar Angular
 En otra terminal:
@@ -25,11 +25,15 @@ cd frontend
 npm install
 npm start
 ```
-Abre `http://localhost:4200`. Crea una cuenta desde la pantalla de acceso. Los datos se asocian a la cuenta y quedan guardados en SQLite.
+Abre `http://localhost:4200` y crea una cuenta en la pantalla inicial.
 
-## Estructura
-- `backend/main.py`: API, validaciones, autenticación, consultas y persistencia.
-- `frontend/src/app`: pantallas, estilos y lógica de la interfaz.
+## Clases y estructura
+`backend/finance.py` implementa las clases y enumeraciones del UML: `User`, `Account`, `Transaction`, `FinanceManager`, `IPersistence`, `AccountType`, `TransactionType` y `Category`. `SQLitePersistence` implementa el guardado y la carga en SQLite. `backend/main.py` conecta esas clases con la API; el frontend conserva sus endpoints actuales.
 
-La API contempla errores de validación, credenciales, sesiones y persistencia con respuestas claras. La contraseña se almacena con hash y las rutas de datos requieren token de sesión.
+## Pruebas
+Desde la carpeta raíz del proyecto:
+```powershell
+py -m unittest discover -s backend -p "test_finance.py" -v
+```
+Las pruebas cubren validación de importes, registro, contraseñas, balances, resúmenes, presupuestos, aislamiento de datos y persistencia/concurrencia.
 
