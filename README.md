@@ -13,7 +13,9 @@ In PowerShell:
 
 ```powershell
 cd backend
+py -3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 uvicorn main:app --reload
 ```
 
@@ -27,10 +29,11 @@ In a separate terminal:
 
 ```powershell
 cd frontend
+npm ci
 npm start
 ```
 
-Open `http://localhost:4201` and create an account.
+Open `http://localhost:4201` and create an account. Keep the backend running in the other terminal.
 
 ## Classes and structure
 
@@ -38,10 +41,10 @@ Open `http://localhost:4201` and create an account.
 
 ## Tests
 
-From the project root:
+From the project root (or activate the backend virtual environment first):
 
 ```powershell
-.\backend\.venv\Scripts\python.exe -m unittest discover -s backend -p "test_finance.py" -v
+py -3 -m unittest discover -s backend -p "test_finance.py" -v
 ```
 
 The tests cover amount validation, registration, password handling, balances, summaries, budgets, data isolation, concurrency, and migration from the previous relational database format.
