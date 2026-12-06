@@ -6,4 +6,5 @@ __pycache__/
 backend/fintrack.db
 backend/.env
 .env
+.venv/
 
