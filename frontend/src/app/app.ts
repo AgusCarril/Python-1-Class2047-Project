@@ -31,8 +31,8 @@ export class AppComponent {
   readonly summary = signal<Summary | null>(null);
   readonly categories = signal<Categories>({ income: [], expense: [] });
   readonly builtInCategories: Categories = {
-    expense: ['Vivienda', 'Comida', 'Transporte', 'Servicios', 'Salud', 'Ocio', 'Educación', 'Otros'],
-    income: ['Salario', 'Freelance', 'Regalo', 'Inversiones', 'Otros']
+    expense: ['Housing', 'Food', 'Transportation', 'Utilities', 'Health', 'Entertainment', 'Education', 'Other'],
+    income: ['Salary', 'Freelance', 'Gift', 'Investments', 'Other']
   };
   readonly page = signal<'overview' | 'transactions' | 'budgets'>('overview');
   readonly showForm = signal(false);
@@ -119,7 +119,7 @@ export class AppComponent {
   }
 
   removeTransaction(id: number) {
-    if (!confirm('¿Eliminar este movimiento?')) return;
+    if (!confirm('Delete this transaction?')) return;
     this.http.delete(`${this.api}/transactions/${id}`, { headers: this.headers() }).subscribe({ next: () => this.refresh(), error: e => this.showError(e) });
   }
 
@@ -141,10 +141,10 @@ export class AppComponent {
   }
 
   private showError(error: HttpErrorResponse) {
-    this.error.set(typeof error.error?.detail === 'string' ? error.error.detail : 'No pudimos conectar con el servidor. Comprueba que el backend esté iniciado.');
+    this.error.set(typeof error.error?.detail === 'string' ? error.error.detail : 'Could not connect to the server. Make sure the backend is running.');
   }
 
-  monthLabel() { return new Date(`${this.month()}-02T12:00:00`).toLocaleDateString('es', { month: 'long', year: 'numeric' }); }
+  monthLabel() { return new Date(`${this.month()}-02T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }); }
   percent(value: number) { return Math.min(100, Math.round(value * 100)); }
   trackById(_: number, item: Transaction) { return item.id; }
 }
