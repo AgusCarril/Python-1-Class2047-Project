@@ -28,7 +28,7 @@ npm start
 Abre `http://localhost:4200` y crea una cuenta en la pantalla inicial.
 
 ## Clases y estructura
-`backend/finance.py` implementa las clases y enumeraciones del UML: `User`, `Account`, `Transaction`, `FinanceManager`, `IPersistence`, `AccountType`, `TransactionType` y `Category`. `SQLitePersistence` implementa `IPersistence` sobre tablas SQLite separadas para usuarios, cuentas, movimientos y presupuestos. `backend/main.py` conecta esas clases con la API; el frontend conserva sus endpoints actuales.
+`backend/models.py` contiene `User`, `Account`, `Transaction` y las enumeraciones `AccountType`, `TransactionType` y `Category`. `backend/finance.py` contiene `FinanceManager`, la interfaz `IPersistence` y su implementación `SQLitePersistence`, que guarda los datos en tablas SQLite. `backend/main.py` conecta las clases con la API; el frontend conserva sus endpoints actuales.
 
 ## Pruebas
 Desde la carpeta raíz del proyecto:
