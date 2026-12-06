@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -28,7 +29,8 @@ class FinanceManagerTests(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def create_user(self, email="ana@example.com"):
-        return self.manager.register_user(User(0, "Ana", email, User.hash_password("secure-pass-123")))
+        user = User(0, "Ana", email, User.hash_password("secure-pass-123"))
+        return self.manager.register_user(user)
 
     def test_password_is_salted_and_verified(self):
         first = User.hash_password("secure-pass-123")
@@ -38,14 +40,15 @@ class FinanceManagerTests(unittest.TestCase):
         self.assertTrue(user.verify_password("secure-pass-123"))
         self.assertFalse(user.verify_password("wrong-password"))
 
-    def test_register_creates_checking_account_and_expense_budgets(self):
+    def test_register_creates_user_account_and_expense_budgets(self):
         user = self.create_user()
         self.assertEqual(user.id, 1)
         self.assertEqual(len(self.manager.accounts), 1)
         self.assertEqual(self.manager.accounts[0].account_type, AccountType.CHECKING)
-        self.assertEqual(len(self.manager.budgets[str(user.id)]), len(EXPENSE_CATEGORIES))
+        self.assertEqual(self.manager.account_owners[self.manager.accounts[0].account_id], user.id)
+        self.assertEqual(len(self.manager.budgets[user.id]), len(EXPENSE_CATEGORIES))
 
-    def test_account_rejects_non_positive_and_non_finite_amounts(self):
+    def test_account_validates_and_updates_balance(self):
         account = Account(1, "Checking", AccountType.CHECKING)
         for amount in (0, -5, float("inf"), float("nan")):
             with self.subTest(amount=amount), self.assertRaises(ValueError):
@@ -56,9 +59,9 @@ class FinanceManagerTests(unittest.TestCase):
 
     def test_transactions_update_balance_summary_and_budget_spending(self):
         user = self.create_user()
-        account_id = self.manager.accounts[0].account_id
-        self.manager.add_transaction(Transaction(0, 2000, TransactionType.INCOME, Category.SALARY, account_id, "Pago", date(2026, 12, 1)), user.id)
-        self.manager.add_transaction(Transaction(0, 85.5, TransactionType.EXPENSE, Category.FOOD, account_id, "Supermercado", date(2026, 12, 2)), user.id)
+        account_id = self.manager.get_account_for_user(user.id).account_id
+        self.manager.add_transaction(Transaction(0, 2000, TransactionType.INCOME, Category.SALARY, account_id, "Pago", date(2026, 12, 1)))
+        self.manager.add_transaction(Transaction(0, 85.5, TransactionType.EXPENSE, Category.FOOD, account_id, "Supermercado", date(2026, 12, 2)))
         summary = self.manager.get_summary(user.id, "2026-12")
         budget = next(item for item in self.manager.get_budgets(user.id, "2026-12") if item["category"] == Category.FOOD.value)
         self.assertEqual(summary["income"], 2000)
@@ -68,30 +71,55 @@ class FinanceManagerTests(unittest.TestCase):
         self.assertEqual(budget["spent"], 85.5)
         self.assertEqual(self.manager.get_total_balance(user.id), 1914.5)
 
-    def test_transactions_survive_reload_from_sqlite(self):
+    def test_transactions_survive_reload_from_relational_sqlite(self):
         user = self.create_user()
-        account_id = self.manager.accounts[0].account_id
-        self.manager.add_transaction(Transaction(0, 50, TransactionType.INCOME, Category.SALARY, account_id, "Pago", date(2026, 12, 3)), user.id)
+        account_id = self.manager.get_account_for_user(user.id).account_id
+        self.manager.add_transaction(Transaction(0, 50, TransactionType.INCOME, Category.SALARY, account_id, "Pago", date(2026, 12, 3)))
         reloaded = FinanceManager(SQLitePersistence(self.db_path))
         self.assertEqual(reloaded.get_user_by_email(user.email).id, user.id)
         self.assertEqual(reloaded.get_total_balance(user.id), 50)
-        self.assertEqual(reloaded.get_transactions(user.id, "2026-12")[0].description, "Pago")
+        self.assertEqual(reloaded.get_transactions_for_user(user.id, "2026-12")[0].description, "Pago")
 
-    def test_one_user_cannot_read_or_delete_another_users_transaction(self):
+    def test_existing_relational_database_is_migrated(self):
+        legacy_path = Path(self.temp_dir.name) / "legacy.db"
+        password_hash = User.hash_password("secure-pass-123")
+        connection = sqlite3.connect(legacy_path)
+        try:
+            connection.executescript("""
+                CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
+                    password_hash TEXT NOT NULL, created_at TEXT NOT NULL);
+                CREATE TABLE transactions(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL,
+                    kind TEXT NOT NULL, amount REAL NOT NULL, category TEXT NOT NULL,
+                    description TEXT NOT NULL, occurred_on TEXT NOT NULL);
+                CREATE TABLE budgets(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL,
+                    category TEXT NOT NULL, monthly_limit REAL NOT NULL, UNIQUE(user_id,category));
+            """)
+            connection.execute("INSERT INTO users VALUES(?,?,?,?,?)", (1, "Ana", "ana@example.com", password_hash, "2026-12-01"))
+            connection.execute("INSERT INTO transactions VALUES(?,?,?,?,?,?,?)", (1, 1, "income", 30, "Salario", "Pago", "2026-12-01"))
+            connection.commit()
+        finally:
+            connection.close()
+        migrated = FinanceManager(SQLitePersistence(legacy_path))
+        self.assertEqual(migrated.get_total_balance(1), 30)
+        self.assertEqual(len(migrated.get_transactions_for_user(1)), 1)
+
+
+    def test_user_cannot_read_or_delete_another_users_transaction(self):
         first = self.create_user()
         second = self.create_user("luz@example.com")
-        account_id = next(item.account_id for item in self.manager.accounts if item.user_id == first.id)
-        item = self.manager.add_transaction(Transaction(0, 30, TransactionType.EXPENSE, Category.FOOD, account_id), first.id)
-        self.assertEqual(self.manager.get_transactions(second.id), [])
+        account_id = self.manager.get_account_for_user(first.id).account_id
+        item = self.manager.add_transaction(Transaction(0, 30, TransactionType.EXPENSE, Category.FOOD, account_id))
+        self.assertEqual(self.manager.get_transactions_for_user(second.id), [])
         self.assertFalse(self.manager.delete_transaction(item.transaction_id, second.id))
-        self.assertEqual(len(self.manager.get_transactions(first.id)), 1)
+        self.assertEqual(len(self.manager.get_transactions_for_user(first.id)), 1)
 
-    def test_invalid_month_and_wrong_transaction_category_are_rejected(self):
+    def test_invalid_month_and_wrong_category_are_rejected(self):
         user = self.create_user()
         with self.assertRaisesRegex(ValueError, "AAAA-MM"):
             self.manager.get_summary(user.id, "2026-99")
+        account_id = self.manager.get_account_for_user(user.id).account_id
         with self.assertRaisesRegex(ValueError, "no corresponde"):
-            self.manager.add_transaction(Transaction(0, 10, TransactionType.INCOME, Category.FOOD, self.manager.accounts[0].account_id), user.id)
+            self.manager.add_transaction(Transaction(0, 10, TransactionType.INCOME, Category.FOOD, account_id))
 
     def test_budget_changes_survive_reload(self):
         user = self.create_user()
@@ -103,15 +131,15 @@ class FinanceManagerTests(unittest.TestCase):
 
     def test_concurrent_transactions_keep_unique_ids_and_balances_consistent(self):
         user = self.create_user()
-        account_id = self.manager.accounts[0].account_id
+        account_id = self.manager.get_account_for_user(user.id).account_id
         def add_income(index):
             item = Transaction(0, 1, TransactionType.INCOME, Category.SALARY, account_id, str(index), date(2026, 12, 3))
-            return self.manager.add_transaction(item, user.id).transaction_id
+            return self.manager.add_transaction(item).transaction_id
         with ThreadPoolExecutor(max_workers=8) as pool:
             ids = list(pool.map(add_income, range(40)))
         self.assertEqual(len(set(ids)), 40)
         self.assertEqual(self.manager.get_total_balance(user.id), 40)
-        self.assertEqual(len(FinanceManager(SQLitePersistence(self.db_path)).get_transactions(user.id)), 40)
+        self.assertEqual(len(FinanceManager(SQLitePersistence(self.db_path)).get_transactions_for_user(user.id)), 40)
 
     def test_profile_update_validates_and_normalizes_values(self):
         user = self.create_user()
@@ -120,6 +148,7 @@ class FinanceManagerTests(unittest.TestCase):
         self.assertEqual(user.email, "ana@example.com")
         with self.assertRaises(ValueError):
             user.update_profile(username="  ")
+
     def test_failed_persistence_rolls_back_registration(self):
         manager = FinanceManager(FailingPersistence())
         with self.assertRaises(PersistenceError):
@@ -130,5 +159,4 @@ class FinanceManagerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
 
