@@ -132,9 +132,9 @@ def register(payload: Credentials) -> dict:
                 (payload.name.strip(), payload.email.lower(), passwords.hash(payload.password), datetime.now(timezone.utc).isoformat()),
             )
             user_id = cursor.lastrowid
-            for kind, categories in CATEGORIES.items():
-                for category in categories:
-                    connection.execute("INSERT INTO budgets(user_id,category,monthly_limit) VALUES(?,?,?)", (user_id, category, 500 if category in ("Comida", "Transporte") else 1500))
+            for category in CATEGORIES["expense"]:
+                connection.execute("INSERT INTO budgets(user_id,category,monthly_limit) VALUES(?,?,?)", (user_id, category, 500 if category in ("Comida", "Transporte") else 1500))
+
     except sqlite3.IntegrityError as exc:
         raise HTTPException(status_code=409, detail="Ya existe una cuenta con ese correo.") from exc
     return {"access_token": issue_token(user_id), "token_type": "bearer", "user": {"id": user_id, "name": payload.name.strip(), "email": payload.email.lower()}}
@@ -245,4 +245,7 @@ def summary(month: str | None = None, user: dict = Depends(current_user)) -> dic
                 "expense_by_category": [dict(row) for row in categories]}
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="El mes debe tener formato AAAA-MM.") from exc
+
+
+
 
