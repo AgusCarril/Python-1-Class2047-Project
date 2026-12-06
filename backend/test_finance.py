@@ -5,10 +5,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 
-from finance import (
-    Account, AccountType, Category, EXPENSE_CATEGORIES, FinanceManager,
-    PersistenceError, SQLitePersistence, Transaction, TransactionType, User,
-)
+from finance import FinanceManager, PersistenceError, SQLitePersistence
+from models import Account, AccountType, Category, EXPENSE_CATEGORIES, Transaction, TransactionType, User
 
 
 class FailingPersistence:
