@@ -13,9 +13,8 @@ from jose import JWTError, jwt
 from pydantic import BaseModel, EmailStr, Field
 
 from finance import (
-    Account, AccountType, Category, EXPENSE_CATEGORIES, FinanceManager,
-    INCOME_CATEGORIES, PersistenceError, SQLitePersistence, Transaction,
-    TransactionType, User,
+    Category, EXPENSE_CATEGORIES, FinanceManager, INCOME_CATEGORIES,
+    PersistenceError, SQLitePersistence, Transaction, TransactionType, User,
 )
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -37,7 +36,7 @@ oauth = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
 
 class Credentials(BaseModel):
-    name: str | None = Field(default=None, min_length=2, max_length=80)
+    name: str | None = Field(default=None, max_length=80)
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
 
@@ -85,6 +84,8 @@ def health() -> dict:
 def register(payload: Credentials) -> dict:
     if not payload.name or not payload.name.strip():
         raise HTTPException(status_code=422, detail="El nombre es obligatorio para crear una cuenta.")
+    if len(payload.name.strip()) < 2:
+        raise HTTPException(status_code=422, detail="El nombre debe tener al menos dos caracteres.")
     user = User(id=0, username=payload.name.strip(), email=payload.email.lower(),
                 password_hash=User.hash_password(payload.password))
     try:
@@ -150,9 +151,8 @@ def create_transaction(payload: TransactionInput, user: dict = Depends(current_u
         result = saved.to_dict()
         result["user_id"] = user["id"]
         return result
-    except (ValueError, StopIteration) as exc:
-        message = str(exc) if isinstance(exc, ValueError) else "No se encontró una cuenta para este usuario."
-        raise HTTPException(status_code=422, detail=message) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.delete("/api/transactions/{transaction_id}", status_code=204)
@@ -180,5 +180,4 @@ def summary(month: str | None = None, user: dict = Depends(current_user)) -> dic
         return manager.get_summary(user["id"], month)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-
 
