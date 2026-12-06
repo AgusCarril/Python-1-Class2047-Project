@@ -17,7 +17,7 @@ from typing import Any
 
 from models import (
     Account, AccountType, Category, EXPENSE_CATEGORIES, INCOME_CATEGORIES,
-    Transaction, TransactionType, User,
+    Transaction, TransactionType, User, category_name, parse_category,
 )
 
 
@@ -81,6 +81,11 @@ class SQLitePersistence(IPersistence):
                         category TEXT NOT NULL, monthly_limit REAL NOT NULL CHECK(monthly_limit > 0),
                         UNIQUE(user_id, category)
                     );
+                    CREATE TABLE IF NOT EXISTS categories (
+                        id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
+                        kind TEXT NOT NULL CHECK(kind IN ('income','expense')), name TEXT NOT NULL,
+                        UNIQUE(user_id, kind, name)
+                    );
                 """)
                 self._migrate_existing_transactions(connection)
                 self._create_missing_accounts(connection)
@@ -124,7 +129,8 @@ class SQLitePersistence(IPersistence):
                 transactions = [dict(row) for row in connection.execute(
                     "SELECT id AS transaction_id,amount,kind AS transaction_type,category,account_id,description,occurred_on,user_id FROM transactions ORDER BY id")]
                 budgets = [dict(row) for row in connection.execute("SELECT user_id,category,monthly_limit FROM budgets")]
-            return {"users": users, "accounts": accounts, "transactions": transactions, "budgets": budgets}
+                categories = [dict(row) for row in connection.execute("SELECT user_id,kind,name FROM categories")]
+            return {"users": users, "accounts": accounts, "transactions": transactions, "budgets": budgets, "categories": categories}
         except (OSError, sqlite3.Error) as exc:
             raise PersistenceError("No se pudieron cargar los datos de SQLite.") from exc
 
@@ -135,6 +141,7 @@ class SQLitePersistence(IPersistence):
                 connection.execute("BEGIN IMMEDIATE")
                 connection.execute("DELETE FROM transactions")
                 connection.execute("DELETE FROM budgets")
+                connection.execute("DELETE FROM categories")
                 connection.execute("DELETE FROM accounts")
                 connection.execute("DELETE FROM users")
                 connection.executemany(
@@ -147,6 +154,8 @@ class SQLitePersistence(IPersistence):
                     "VALUES(:transaction_id,:user_id,:transaction_type,:amount,:category,:description,:occurred_on,:account_id)", data["transactions"])
                 connection.executemany(
                     "INSERT INTO budgets(user_id,category,monthly_limit) VALUES(:user_id,:category,:monthly_limit)", data["budgets"])
+                connection.executemany(
+                    "INSERT INTO categories(user_id,kind,name) VALUES(:user_id,:kind,:name)", data["categories"])
                 connection.commit()
             return True
         except (OSError, sqlite3.Error, KeyError, TypeError, ValueError) as exc:
@@ -170,6 +179,7 @@ class FinanceManager:
         self.persistence_service = persistence_service
         self.account_owners: dict[int, int] = {}
         self.budgets: dict[int, dict[str, float]] = {}
+        self.categories: dict[int, dict[str, list[str]]] = {}
         self._load_data()
 
     def _load_data(self) -> None:
@@ -180,9 +190,17 @@ class FinanceManager:
                                      AccountType(item["account_type"]), item["balance"])
                              for item in data.get("accounts", [])]
             self.account_owners = {item["account_id"]: item["user_id"] for item in data.get("accounts", [])}
+            self.categories = {user.id: {
+                "expense": [item.value for item in EXPENSE_CATEGORIES],
+                "income": [item.value for item in INCOME_CATEGORIES],
+            } for user in self.users}
+            for row in data.get("categories", []):
+                choices = self.categories.setdefault(row["user_id"], {"expense": [], "income": []})[row["kind"]]
+                if row["name"] not in choices:
+                    choices.append(row["name"])
             self.transactions = [Transaction(
                 item["transaction_id"], item["amount"], TransactionType(item["transaction_type"]),
-                Category(item["category"]), item["account_id"], item["description"], item["occurred_on"])
+                parse_category(item["category"]), item["account_id"], item["description"], item["occurred_on"])
                 for item in data.get("transactions", []) if item["account_id"] is not None]
             for row in data.get("budgets", []):
                 self.budgets.setdefault(row["user_id"], {})[row["category"]] = row["monthly_limit"]
@@ -199,6 +217,10 @@ class FinanceManager:
         self.users.append(user)
         self.accounts.append(account)
         self.account_owners[account_id] = user.id
+        self.categories[user.id] = {
+            "expense": [item.value for item in EXPENSE_CATEGORIES],
+            "income": [item.value for item in INCOME_CATEGORIES],
+        }
         self.budgets[user.id] = {
             category.value: (500.0 if category in (Category.FOOD, Category.TRANSPORT) else 1500.0)
             for category in EXPENSE_CATEGORIES
@@ -209,6 +231,7 @@ class FinanceManager:
             self.users.remove(user)
             self.accounts.remove(account)
             self.account_owners.pop(account_id, None)
+            self.categories.pop(user.id, None)
             self.budgets.pop(user.id, None)
             raise
         return user
@@ -231,9 +254,10 @@ class FinanceManager:
         account = next((item for item in self.accounts if item.account_id == transaction.account_id), None)
         if account is None:
             raise ValueError("No se encontró la cuenta del movimiento.")
-        allowed = INCOME_CATEGORIES if transaction.transaction_type is TransactionType.INCOME else EXPENSE_CATEGORIES
-        if transaction.category not in allowed:
-            raise ValueError("La categoría no corresponde al tipo de movimiento.")
+        user_id = self.account_owners[transaction.account_id]
+        kind = transaction.transaction_type.value
+        if category_name(transaction.category) not in self.categories.get(user_id, {}).get(kind, []):
+            raise ValueError("La categoría no corresponde al tipo de movimiento de esta cuenta.")
         transaction.transaction_id = max((item.transaction_id for item in self.transactions), default=0) + 1
         if transaction.transaction_type is TransactionType.INCOME:
             account.deposit(transaction.amount)
@@ -252,6 +276,33 @@ class FinanceManager:
         return transaction
 
     @synchronized
+    def update_transaction(self, transaction_id: int, user_id: int, updated: Transaction) -> Transaction | None:
+        current = next((item for item in self.transactions if item.transaction_id == transaction_id), None)
+        if current is None or self.account_owners.get(current.account_id) != user_id:
+            return None
+        kind = updated.transaction_type.value
+        if category_name(updated.category) not in self.categories.get(user_id, {}).get(kind, []):
+            raise ValueError("La categoría no corresponde al tipo de movimiento.")
+        account = next(item for item in self.accounts if item.account_id == current.account_id)
+        original = (current.amount, current.transaction_type, current.category, current.description,
+                    current.occurred_on, account.balance)
+        old_change = current.amount if current.transaction_type is TransactionType.INCOME else -current.amount
+        new_change = updated.amount if updated.transaction_type is TransactionType.INCOME else -updated.amount
+        account.balance += new_change - old_change
+        current.amount = updated.amount
+        current.transaction_type = updated.transaction_type
+        current.category = updated.category
+        current.description = updated.description
+        current.occurred_on = updated.occurred_on
+        try:
+            self.save_all_data()
+        except PersistenceError:
+            (current.amount, current.transaction_type, current.category, current.description,
+             current.occurred_on, account.balance) = original
+            raise
+        return current
+
+    @synchronized
     def get_transactions_for_user(self, user_id: int, month: str | None = None) -> list[Transaction]:
         if month:
             try:
@@ -262,6 +313,58 @@ class FinanceManager:
                        if self.account_owners.get(item.account_id) == user_id
                        and (month is None or item.occurred_on.strftime("%Y-%m") == month)),
                       key=lambda item: (item.occurred_on, item.transaction_id), reverse=True)
+
+    @synchronized
+    def get_categories(self, user_id: int) -> dict[str, list[str]]:
+        categories = self.categories.get(user_id)
+        if categories is None:
+            raise ValueError("No se encontró el usuario.")
+        return {kind: list(names) for kind, names in categories.items()}
+
+    @synchronized
+    def add_category(self, user_id: int, kind: str, name: str) -> dict[str, str]:
+        cleaned = name.strip()
+        if kind not in ("income", "expense"):
+            raise ValueError("El tipo de categoría debe ser ingreso o gasto.")
+        if not 2 <= len(cleaned) <= 40 or "/" in cleaned or "\\" in cleaned:
+            raise ValueError("El nombre debe tener entre 2 y 40 caracteres y no incluir barras.")
+        categories = self.categories.get(user_id)
+        if categories is None:
+            raise ValueError("No se encontró el usuario.")
+        if any(existing.casefold() == cleaned.casefold() for existing in categories[kind]):
+            raise ValueError("Ya existe esa categoría.")
+        categories[kind].append(cleaned)
+        if kind == "expense":
+            self.budgets.setdefault(user_id, {})[cleaned] = 500.0
+        try:
+            self.save_all_data()
+        except PersistenceError:
+            categories[kind].remove(cleaned)
+            self.budgets.get(user_id, {}).pop(cleaned, None)
+            raise
+        return {"kind": kind, "name": cleaned}
+
+    @synchronized
+    def delete_category(self, user_id: int, kind: str, name: str) -> bool:
+        categories = self.categories.get(user_id)
+        if categories is None or kind not in categories or name not in categories[kind]:
+            return False
+        defaults = {item.value for item in (EXPENSE_CATEGORIES if kind == "expense" else INCOME_CATEGORIES)}
+        if name in defaults:
+            raise ValueError("Las categorías incluidas no se pueden eliminar.")
+        account_ids = {account_id for account_id, owner in self.account_owners.items() if owner == user_id}
+        if any(item.account_id in account_ids and item.category == name for item in self.transactions):
+            raise ValueError("No puedes eliminar una categoría que ya tiene movimientos.")
+        categories[kind].remove(name)
+        old_budget = self.budgets.get(user_id, {}).pop(name, None)
+        try:
+            self.save_all_data()
+        except PersistenceError:
+            categories[kind].append(name)
+            if old_budget is not None:
+                self.budgets[user_id][name] = old_budget
+            raise
+        return True
 
     @synchronized
     def delete_transaction(self, transaction_id: int, user_id: int) -> bool:
@@ -291,21 +394,22 @@ class FinanceManager:
                    if user_id is None or self.account_owners.get(account.account_id) == user_id)
 
     @synchronized
-    def save_budget(self, user_id: int, category: Category, monthly_limit: float) -> dict[str, Any]:
+    def save_budget(self, user_id: int, category: Category | str, monthly_limit: float) -> dict[str, Any]:
         Account._validate_amount(monthly_limit)
-        if category not in EXPENSE_CATEGORIES:
+        name = category_name(category)
+        if name not in self.categories.get(user_id, {}).get("expense", []):
             raise ValueError("Elige una categoría de gasto válida.")
-        previous = self.budgets.setdefault(user_id, {}).get(category.value)
-        self.budgets[user_id][category.value] = monthly_limit
+        previous = self.budgets.setdefault(user_id, {}).get(name)
+        self.budgets[user_id][name] = monthly_limit
         try:
             self.save_all_data()
         except PersistenceError:
             if previous is None:
-                self.budgets[user_id].pop(category.value, None)
+                self.budgets[user_id].pop(name, None)
             else:
-                self.budgets[user_id][category.value] = previous
+                self.budgets[user_id][name] = previous
             raise
-        return {"category": category.value, "monthly_limit": monthly_limit}
+        return {"category": name, "monthly_limit": monthly_limit}
 
     @synchronized
     def get_budgets(self, user_id: int, month: str | None = None) -> list[dict[str, Any]]:
@@ -317,7 +421,7 @@ class FinanceManager:
         spent: dict[str, float] = {}
         for transaction in self.get_transactions_for_user(user_id, selected_month):
             if transaction.transaction_type is TransactionType.EXPENSE:
-                key = transaction.category.value
+                key = category_name(transaction.category)
                 spent[key] = spent.get(key, 0.0) + transaction.amount
         return [{"category": category, "monthly_limit": limit, "spent": spent.get(category, 0.0)}
                 for category, limit in self.budgets.get(user_id, {}).items()]
@@ -330,7 +434,8 @@ class FinanceManager:
         expenses: dict[str, float] = {}
         for item in transactions:
             if item.transaction_type is TransactionType.EXPENSE:
-                expenses[item.category.value] = expenses.get(item.category.value, 0.0) + item.amount
+                name = category_name(item.category)
+                expenses[name] = expenses.get(name, 0.0) + item.amount
         expense_total = sum(expenses.values())
         return {"month": selected_month, "income": income, "expense": expense_total,
                 "balance": income - expense_total,
@@ -343,10 +448,14 @@ class FinanceManager:
             "users": [asdict(item) for item in self.users],
             "accounts": [{**item.to_dict(), "user_id": self.account_owners[item.account_id]} for item in self.accounts],
             "transactions": [{**item.to_dict(), "user_id": self.account_owners[item.account_id],
-                              "transaction_type": item.transaction_type.value, "category": item.category.value}
+                              "transaction_type": item.transaction_type.value, "category": category_name(item.category)}
                              for item in self.transactions],
             "budgets": [{"user_id": user_id, "category": category, "monthly_limit": amount}
                         for user_id, values in self.budgets.items() for category, amount in values.items()],
+            "categories": [{"user_id": user_id, "kind": kind, "name": name}
+                           for user_id, groups in self.categories.items()
+                           for kind, names in groups.items() for name in names
+                           if name not in {item.value for item in (EXPENSE_CATEGORIES if kind == "expense" else INCOME_CATEGORIES)}],
         }
         if not self.persistence_service.save(data):
             raise PersistenceError("SQLite informó que no pudo guardar los datos.")
