@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordBearer
@@ -24,7 +24,12 @@ TOKEN_MINUTES = 60 * 24
 app = FastAPI(title="FinTrack Pro API", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=os.getenv("FRONTEND_ORIGINS", "http://localhost:4200").split(","),
+    allow_origins=os.getenv(
+        "FRONTEND_ORIGINS", "http://localhost:4200,http://localhost:4201"
+    ).split(","),
+    allow_origin_regex=os.getenv(
+        "FRONTEND_ORIGIN_REGEX", r"https?://(localhost|127\.0\.0\.1):42\d{2}"
+    ),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -71,10 +76,10 @@ def current_user(token: str = Depends(oauth)) -> dict:
     try:
         user_id = int(jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])["sub"])
     except (JWTError, KeyError, TypeError, ValueError) as exc:
-        raise HTTPException(status_code=401, detail="La sesión expiró o no es válida.") from exc
+        raise HTTPException(status_code=401, detail="Your session has expired or is invalid.") from exc
     user = manager.get_user_by_id(user_id)
     if user is None:
-        raise HTTPException(status_code=401, detail="La sesión no es válida.")
+        raise HTTPException(status_code=401, detail="Your session is invalid.")
     return {"id": user.id, "name": user.username, "email": user.email}
 
 
@@ -86,9 +91,9 @@ def health() -> dict:
 @app.post("/api/auth/register", status_code=201)
 def register(payload: Credentials) -> dict:
     if not payload.name or not payload.name.strip():
-        raise HTTPException(status_code=422, detail="El nombre es obligatorio para crear una cuenta.")
+        raise HTTPException(status_code=422, detail="Name is required to create an account.")
     if len(payload.name.strip()) < 2:
-        raise HTTPException(status_code=422, detail="El nombre debe tener al menos dos caracteres.")
+        raise HTTPException(status_code=422, detail="Name must contain at least two characters.")
     user = User(id=0, username=payload.name.strip(), email=payload.email.lower(),
                 password_hash=User.hash_password(payload.password))
     try:
@@ -103,13 +108,13 @@ def register(payload: Credentials) -> dict:
 def login(payload: Credentials) -> dict:
     user = manager.get_user_by_email(payload.email.lower())
     if user is None:
-        raise HTTPException(status_code=401, detail="Correo o contraseña incorrectos.")
+        raise HTTPException(status_code=401, detail="Email or password is incorrect.")
     try:
         valid_password = user.verify_password(payload.password)
     except ValueError as exc:
-        raise HTTPException(status_code=500, detail="No se pudo validar la contraseña guardada.") from exc
+        raise HTTPException(status_code=500, detail="Could not verify the stored password.") from exc
     if not valid_password:
-        raise HTTPException(status_code=401, detail="Correo o contraseña incorrectos.")
+        raise HTTPException(status_code=401, detail="Email or password is incorrect.")
     return {"access_token": issue_token(user.id), "token_type": "bearer",
             "user": {"id": user.id, "name": user.username, "email": user.email}}
 
@@ -138,11 +143,12 @@ def create_category(payload: CategoryInput, user: dict = Depends(current_user)) 
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
-@app.delete("/api/user/categories/{kind}/{name}", status_code=204)
-def remove_category(kind: Literal["income", "expense"], name: str, user: dict = Depends(current_user)) -> None:
+@app.delete("/api/user/categories/{kind}/{name}", status_code=204, response_class=Response)
+def remove_category(kind: Literal["income", "expense"], name: str, user: dict = Depends(current_user)) -> Response:
     try:
         if not manager.delete_category(user["id"], kind, name):
-            raise HTTPException(status_code=404, detail="No se encontró esa categoría.")
+            raise HTTPException(status_code=404, detail="Category was not found.")
+        return Response(status_code=204)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -163,13 +169,13 @@ def list_transactions(month: str | None = None, user: dict = Depends(current_use
 @app.post("/api/transactions", status_code=201)
 def create_transaction(payload: TransactionInput, user: dict = Depends(current_user)) -> dict:
     if not payload.description.strip():
-        raise HTTPException(status_code=422, detail="La descripción no puede quedar vacía.")
+        raise HTTPException(status_code=422, detail="Description cannot be empty.")
     try:
         kind = TransactionType(payload.kind)
         category = parse_category(payload.category)
         account = manager.get_account_for_user(user["id"])
         if account is None:
-            raise ValueError("No se encontró una cuenta para este usuario.")
+            raise ValueError("No account was found for this user.")
         transaction = Transaction(0, payload.amount, kind, category, account.account_id,
                                   payload.description.strip(), payload.occurred_on)
         saved = manager.add_transaction(transaction)
@@ -183,17 +189,17 @@ def create_transaction(payload: TransactionInput, user: dict = Depends(current_u
 @app.put("/api/transactions/{transaction_id}")
 def update_transaction(transaction_id: int, payload: TransactionInput, user: dict = Depends(current_user)) -> dict:
     if not payload.description.strip():
-        raise HTTPException(status_code=422, detail="La descripción no puede quedar vacía.")
+        raise HTTPException(status_code=422, detail="Description cannot be empty.")
     try:
         category = parse_category(payload.category)
         account = manager.get_account_for_user(user["id"])
         if account is None:
-            raise HTTPException(status_code=404, detail="No se encontró la cuenta del usuario.")
+            raise HTTPException(status_code=404, detail="User account was not found.")
         updated = Transaction(transaction_id, payload.amount, TransactionType(payload.kind), category,
                               account.account_id, payload.description.strip(), payload.occurred_on)
         saved = manager.update_transaction(transaction_id, user["id"], updated)
         if saved is None:
-            raise HTTPException(status_code=404, detail="No se encontró ese movimiento.")
+            raise HTTPException(status_code=404, detail="Transaction was not found.")
         result = saved.to_dict()
         result["user_id"] = user["id"]
         return result
@@ -201,10 +207,11 @@ def update_transaction(transaction_id: int, payload: TransactionInput, user: dic
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@app.delete("/api/transactions/{transaction_id}", status_code=204)
-def delete_transaction(transaction_id: int, user: dict = Depends(current_user)) -> None:
+@app.delete("/api/transactions/{transaction_id}", status_code=204, response_class=Response)
+def delete_transaction(transaction_id: int, user: dict = Depends(current_user)) -> Response:
     if not manager.delete_transaction(transaction_id, user["id"]):
-        raise HTTPException(status_code=404, detail="No se encontró ese movimiento.")
+        raise HTTPException(status_code=404, detail="Transaction was not found.")
+    return Response(status_code=204)
 
 
 @app.get("/api/budgets")
